@@ -1,3 +1,18 @@
+func soma, 2:
+t1 = a + b
+return t1
+endfunc
+
+func multiplicacao, 2:
+t1 = a * b
+return t1
+endfunc
+
+func resultado, 2:
+t1 = a - b
+return t1
+endfunc
+
 a = 1 
 b = 2 
 c = 10 

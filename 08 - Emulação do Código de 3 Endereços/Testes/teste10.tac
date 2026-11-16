@@ -1,10 +1,10 @@
-func soma, 3
+func soma, 3:
 t1 = p0 + p1
 c = t1
 return c
 endfunc
 
-func multiplicacao, 4
+func multiplicacao, 4:
 t2 = p0 * p1
 t2 = t2 * p2
 g = t2

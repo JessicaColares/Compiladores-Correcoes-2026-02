@@ -1,4 +1,4 @@
-func soma, 2
+func soma, 2:
 t1 = a + b
 return t1
 endfunc

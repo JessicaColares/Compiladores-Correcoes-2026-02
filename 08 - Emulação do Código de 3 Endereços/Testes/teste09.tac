@@ -1,4 +1,4 @@
-func multiplicacao, 2
+func multiplicacao, 2:
 t1 = a * b
 return t1
 endfunc

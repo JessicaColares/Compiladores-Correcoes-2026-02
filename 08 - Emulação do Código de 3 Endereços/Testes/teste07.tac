@@ -1,3 +1,14 @@
+func calcula_classificacao, 2:
+t1 = p0 + p1
+return t1
+endfunc
+
+func calcula_salario_liquido, 1:
+t1 = p0 * 9
+t1 = t1 / 10
+return t1
+endfunc
+
 idade = 25
 nota = 85
 salario = 2500
