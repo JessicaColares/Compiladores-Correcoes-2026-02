@@ -1,6 +1,6 @@
 # Trabalho 08 - Emulação do Código de Três Endereços
 
-Teste 1
+### Teste 1
 
 ```
 a = 5
@@ -11,7 +11,7 @@ print c
 
 ponto:
 
-Teste 2
+### Teste 2
 
 ```
 a = 5
@@ -32,7 +32,7 @@ L3:
 
 ponto:
 
-Teste 3
+### Teste 3
 
 ```
 a = 5 
@@ -58,7 +58,7 @@ b = t10
 
 ponto:
 
-Teste 4
+### Teste 4
 
 ```
 a = 5
@@ -71,7 +71,7 @@ print t2
 
 ponto:
 
-Teste 5
+### Teste 5
 
 ```
 a = 5 
@@ -85,7 +85,7 @@ print c
 
 ponto:
 
-Teste 6
+### Teste 6
 
 ```
 a = 1 
@@ -111,7 +111,7 @@ print z
 
 ponto:
 
-Teste 7
+### Teste 7
 
 ```
 func calcula_classificacao, 2:
@@ -151,7 +151,7 @@ print "================="
 
 ponto:
 
-Teste 8
+### Teste 8
 
 ```
 func soma, 2:
@@ -169,7 +169,7 @@ print t1
 
 ponto:
 
-Teste 9
+### Teste 9
 
 ```
 func multiplicacao, 2:
@@ -187,7 +187,7 @@ print t1
 
 ponto:
 
-Teste 10
+### Teste 10
 
 ```
 func soma, 3:
