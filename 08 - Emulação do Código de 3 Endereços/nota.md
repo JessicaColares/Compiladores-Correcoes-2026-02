@@ -114,6 +114,17 @@ ponto:
 Teste 7
 
 ```
+func calcula_classificacao, 2:
+t1 = p0 + p1
+return t1
+endfunc
+
+func calcula_salario_liquido, 1:
+t1 = p0 * 9
+t1 = t1 / 10
+return t1
+endfunc
+
 idade = 25
 nota = 85
 salario = 2500
@@ -143,7 +154,7 @@ ponto:
 Teste 8
 
 ```
-func soma, 2
+func soma, 2:
 t1 = a + b
 return t1
 endfunc
@@ -161,7 +172,7 @@ ponto:
 Teste 9
 
 ```
-func multiplicacao, 2
+func multiplicacao, 2:
 t1 = a * b
 return t1
 endfunc
@@ -179,13 +190,13 @@ ponto:
 Teste 10
 
 ```
-func soma, 3
+func soma, 3:
 t1 = p0 + p1
 c = t1
 return c
 endfunc
 
-func multiplicacao, 4
+func multiplicacao, 4:
 t2 = p0 * p1
 t2 = t2 * p2
 g = t2
@@ -219,10 +230,8 @@ print t3
 print t2
 ```
 
-
 ponto:
 
 ### Observação
 
 ## Nota Final:
-
