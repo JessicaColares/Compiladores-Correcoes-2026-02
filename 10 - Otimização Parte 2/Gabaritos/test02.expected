@@ -1,0 +1,4 @@
+t1 = 6
+t2 = t1
+t3 = t2
+return t3

@@ -1,0 +1,4 @@
+a = 1
+goto L2
+L2:
+return a
