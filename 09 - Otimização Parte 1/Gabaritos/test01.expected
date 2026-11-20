@@ -1,0 +1,7 @@
+t1 = a
+t2 = b
+t3 = c
+t4 = 0
+t5 = e
+t6 = f
+return t5
