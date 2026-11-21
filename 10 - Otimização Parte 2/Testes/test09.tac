@@ -1,4 +1,5 @@
-x = 2 + 3
-y = x * 4
-z = 100
-return y
+t1 = a + b
+t2 = a + b
+t3 = t1 * t2
+d = 999
+print t3

@@ -1,5 +1,6 @@
-t1 = 12
-t2 = 15
-t3 = 5
-t4 = 5
-return t1
+a = 5
+b = 5
+c = 5
+print a
+print b
+print c

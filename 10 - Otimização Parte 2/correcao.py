@@ -1,4 +1,4 @@
-import os, subprocess, shutil, sys, csv
+import os, subprocess, shutil, sys, csv, difflib
 from pathlib import Path
 
 # Cores para terminal
@@ -10,6 +10,14 @@ class Colors:
     CYAN = '\033[96m'
     BOLD = '\033[1m'
     END = '\033[0m'
+
+# ----------------------------------------------------------------
+# CONFIGURAÇÕES DO CORRETOR
+# ----------------------------------------------------------------
+BONUS_BASE = 1.0          # pontos por entregar um arquivo Python (use 0.0 para remover)
+INCLUIR_TESTE_11 = True  # True: inclui test11 (CSE com redefinição); exige test11.tac/.expected
+MAX_LINHAS_DIFF = 12      # quantas linhas de diferença mostrar quando o teste não passa 100%
+
 
 def print_flush(msg, end='\n'):
     print(msg, end=end, flush=True)
@@ -25,11 +33,7 @@ class OtimizadorGrader:
         self.student_name = self.student_dir.name
         self.gabaritos_dir = Path("Gabaritos")
 
-    # ============================================================
-    # ENCONTRA O ARQUIVO PRINCIPAL
-    # ============================================================
     def find_main_py(self):
-        """Encontra o arquivo Python principal (main.py tem prioridade absoluta)."""
         py_files = list(self.student_dir.glob("*.py"))
         if not py_files:
             return None
@@ -69,17 +73,11 @@ class OtimizadorGrader:
 
         return sorted(py_files, key=lambda f: f.name)[0]
 
-    # ============================================================
-    # COPIA TESTES E GABARITOS
-    # ============================================================
     def copy_test_files(self):
-        """Copia .tac de Testes/ e .expected de Gabaritos/ para a pasta do aluno."""
         testes_dir = Path("Testes")
-
         if not testes_dir.exists():
             print_flush(f"{Colors.RED}✗ Pasta Testes não encontrada!{Colors.END}")
             return False
-
         if not self.gabaritos_dir.exists():
             print_flush(f"{Colors.RED}✗ Pasta Gabaritos não encontrada!{Colors.END}")
             return False
@@ -89,6 +87,10 @@ class OtimizadorGrader:
             shutil.copy(test_file, self.student_dir / test_file.name)
             copied_tac += 1
 
+        # remove gabaritos alternativos de execuções anteriores
+        for velho in self.student_dir.glob("test??.alt*.expected"):
+            velho.unlink()
+
         copied_expected = 0
         for expected_file in self.gabaritos_dir.glob("*.expected"):
             shutil.copy(expected_file, self.student_dir / expected_file.name)
@@ -97,33 +99,48 @@ class OtimizadorGrader:
         if copied_tac == 0:
             print_flush(f"{Colors.YELLOW}⚠ Nenhum .tac encontrado em Testes/{Colors.END}")
             return False
-
         if copied_expected == 0:
             print_flush(f"{Colors.RED}✗ Nenhum .expected encontrado em Gabaritos/{Colors.END}")
             return False
 
-        print_flush(f"  Copiados: {copied_tac} .tac + {copied_expected} .expected")
+        principais = len(list(self.gabaritos_dir.glob("test??.expected")))
+        print_flush(f"  Copiados: {copied_tac} .tac + {principais} .expected "
+                    f"(+ {copied_expected - principais} alternativos)")
         return True
 
-    # ============================================================
-    # PROCURA ARQUIVO DE SAÍDA
-    # ============================================================
-    def find_output_file(self, base_name):
-        """Procura qualquer arquivo de saída gerado pelo aluno."""
-        for ext in ['.out', '.optimized', '.tac.out', '.txt',
-                    '.res', '.output', '.result', '.log']:
+    def snapshot(self):
+        """Registra os arquivos da pasta do aluno (nome -> data de modificação)."""
+        return {f.name: f.stat().st_mtime_ns
+                for f in self.student_dir.iterdir() if f.is_file()}
+
+    def gerado_agora(self, caminho, antes):
+        """True se o arquivo foi criado ou modificado depois do snapshot.
+
+        Evita ler como "saída" arquivos antigos ou do próprio aluno
+        (por exemplo, um test03.txt que seja um teste dele).
+        """
+        try:
+            return antes.get(caminho.name) != caminho.stat().st_mtime_ns
+        except OSError:
+            return False
+
+    def find_output_file(self, base_name, antes):
+        for ext in ['.out', '.optimized', '.tac.out', '.txt', '.otim.tac',
+                    '.optimized.tac', '.opt.tac', '.res', '.output', '.result',
+                    '.log', '.otimizado.tac', '.out.tac', '.out.txt',
+                    '.optimized.txt', '.otim.txt']:
             candidate = self.student_dir / f"{base_name}{ext}"
-            if candidate.exists() and candidate.is_file():
-                if candidate.stat().st_size > 0:
-                    return candidate
+            if candidate.is_file() and candidate.stat().st_size > 0 \
+                    and self.gerado_agora(candidate, antes):
+                return candidate
 
         for suffix in ['_otimizado', '_out', '_output', '_otimizado_tac',
-                       '_optimized', '_result', '_res']:
+                       '_optimized', '_result', '_res', '.otim', '.opt']:
             for ext in ['.tac', '.txt', '.out', '.result']:
                 candidate = self.student_dir / f"{base_name}{suffix}{ext}"
-                if candidate.exists() and candidate.is_file():
-                    if candidate.stat().st_size > 0:
-                        return candidate
+                if candidate.is_file() and candidate.stat().st_size > 0 \
+                        and self.gerado_agora(candidate, antes):
+                    return candidate
 
         for f in self.student_dir.iterdir():
             if not f.is_file():
@@ -131,113 +148,168 @@ class OtimizadorGrader:
             if f.suffix in ['.py', '.tac', '.expected', '.md', '.jar',
                             '.class', '.pyc', '.pyo']:
                 continue
-            if f.name == f"{base_name}.tac":
-                continue
-            if base_name in f.name and f.stat().st_size > 0:
+            if base_name in f.name and f.stat().st_size > 0 \
+                    and self.gerado_agora(f, antes):
                 return f
 
         return None
 
-    # ============================================================
-    # EXECUTA UM TESTE
-    # ============================================================
     def run_test(self, test_file, main_py):
-        """Executa o otimizador em um teste e captura a saída."""
+        """Executa o programa do aluno.
+
+        Retorna (saida, houve_erro, arquivo_de_saida, stderr).
+        A saída vem do stdout, ou de um arquivo criado/modificado durante
+        esta execução. O stderr NÃO entra na comparação.
+        """
         tac_path = self.student_dir / test_file
         if not tac_path.exists():
-            return "Arquivo não encontrado", False, None
+            return "Arquivo não encontrado", True, None, ""
 
         base_name = test_file.rsplit('.', 1)[0]
+
+        # remove saídas que o próprio corretor gerou em execuções anteriores
+        for nome in (f"{base_name}_out.tac", f"{base_name}_out.txt"):
+            antigo = self.student_dir / nome
+            if antigo.exists():
+                antigo.unlink()
+
+        antes = self.snapshot()
         original_dir = os.getcwd()
         os.chdir(self.student_dir)
 
         try:
             cmd = [sys.executable, str(main_py.resolve()), test_file]
             result = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
-            output = result.stdout + result.stderr
+            stdout, stderr = result.stdout, result.stderr
             has_error = result.returncode != 0
+            output_file = None
 
-            if has_error and output and "required" in output.lower():
+            # alguns programas exigem o arquivo de saída como argumento
+            if has_error and "required" in (stdout + stderr).lower():
                 output_path = self.student_dir / f"{base_name}_out.tac"
                 cmd = [sys.executable, str(main_py.resolve()), test_file, str(output_path)]
                 result = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
-                output = result.stdout + result.stderr
+                stdout, stderr = result.stdout, result.stderr
                 has_error = result.returncode != 0
+                if output_path.exists() and output_path.stat().st_size > 0:
+                    output_file = output_path
 
-                if not output_path.exists() or output_path.stat().st_size == 0:
+                if has_error and "required" in (stdout + stderr).lower():
                     output_path2 = self.student_dir / f"{base_name}_out.txt"
-                    cmd = [sys.executable, str(main_py.resolve()), test_file, str(output_path2)]
+                    cmd = [sys.executable, str(main_py.resolve()), test_file, "-o", str(output_path2)]
                     result = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
-                    output = result.stdout + result.stderr
+                    stdout, stderr = result.stdout, result.stderr
                     has_error = result.returncode != 0
                     if output_path2.exists() and output_path2.stat().st_size > 0:
-                        output_path = output_path2
+                        output_file = output_path2
 
-            output_file = self.find_output_file(base_name)
+            found_file = self.find_output_file(base_name, antes)
+            if found_file:
+                output_file = found_file
 
             if output_file:
                 output = output_file.read_text(encoding='utf-8', errors='replace')
                 if output.strip():
                     has_error = False
+            else:
+                output = stdout
+                if "Traceback" in stderr:
+                    has_error = True
 
-            if output and "Traceback" in output:
+            if "Traceback" in output:
                 has_error = True
 
-            return output, has_error, output_file
+            return output, has_error, output_file, stderr
 
         except subprocess.TimeoutExpired:
-            return "Timeout (15s)", True, None
+            return "Timeout (15s)", True, None, ""
         except Exception as e:
-            return f"Erro: {str(e)}", True, None
+            return f"Erro: {str(e)}", True, None, ""
         finally:
             os.chdir(original_dir)
 
-    # ============================================================
-    # NORMALIZA E COMPARA
-    # ============================================================
     def normalize(self, text):
-        """Normaliza a saída: remove espaços, linhas vazias."""
+        """Quebra em linhas, ignora linhas vazias e normaliza espaços."""
         lines = []
         for line in text.strip().splitlines():
-            line = line.strip()
+            line = " ".join(line.split())
             if line:
                 lines.append(line)
         return lines
 
+    def extrair_codigo(self, text):
+        """Se o programa imprime cabeçalhos de depuração (linhas começando com
+        '===' ou '---'), considera só o que vem depois do último cabeçalho."""
+        linhas = self.normalize(text)
+        ultimo = -1
+        for n, linha in enumerate(linhas):
+            if linha.startswith("===") or linha.startswith("---"):
+                ultimo = n
+        return linhas[ultimo + 1:] if ultimo >= 0 else linhas
+
+    # ============================================================
+    # COMPARAÇÃO EXATA (ordem e linhas extras contam)
+    # ============================================================
     def compare_output(self, actual, expected):
-        """Compara saída real com gabarito. Retorna (score, motivo)."""
-        actual_lines = self.normalize(actual)
-        expected_lines = self.normalize(expected)
+        """Compara saída e gabarito linha a linha, em ordem.
 
-        if not expected_lines:
-            return 0.0, "Gabarito vazio"
+        ratio = linhas coincidentes (em ordem) / max(esperadas, recebidas),
+        então linhas faltando OU sobrando reduzem a nota.
 
-        if not actual_lines:
-            return 0.0, "Aluno não produziu saída"
+          - 1.0 se ratio >= 0.9
+          - 0.8 se ratio >= 0.7
+          - 0.5 se ratio >= 0.5
+          - 0.3 se ratio > 0
+          - 0.0 se nada
 
-        matched = 0
-        for exp_line in expected_lines:
-            if exp_line in actual_lines:
-                matched += 1
+        Retorna (nota, mensagem, linhas_de_diferenca, ratio).
+        """
+        esperado = self.normalize(expected)
+        recebido = self.extrair_codigo(actual)
 
-        ratio = matched / len(expected_lines)
+        if not esperado:
+            return 0.0, "Gabarito vazio", [], 0.0
+        if not recebido:
+            return 0.0, "Aluno não produziu saída", [], 0.0
 
-        if ratio == 1.0:
-            return 1.0, "Saída idêntica ao gabarito"
-        elif ratio >= 0.8:
-            return 0.8, f"{matched}/{len(expected_lines)} linhas corretas"
+        sm = difflib.SequenceMatcher(None, esperado, recebido, autojunk=False)
+        acertos = sum(b.size for b in sm.get_matching_blocks())
+        total = max(len(esperado), len(recebido))
+        ratio = acertos / total
+
+        diff = [l for l in difflib.unified_diff(esperado, recebido,
+                                                lineterm="", n=0)
+                if (l.startswith("-") or l.startswith("+"))
+                and not l.startswith("---") and not l.startswith("+++")]
+
+        detalhe = f"{acertos}/{total} linhas corretas (esperadas {len(esperado)}, recebidas {len(recebido)})"
+        if ratio >= 0.9:
+            return 1.0, detalhe + " (≥90%)", diff, ratio
+        elif ratio >= 0.7:
+            return 0.8, detalhe + " (≥70%)", diff, ratio
         elif ratio >= 0.5:
-            return 0.5, f"{matched}/{len(expected_lines)} linhas corretas"
+            return 0.5, detalhe + " (≥50%)", diff, ratio
         elif ratio > 0:
-            return 0.3, f"{matched}/{len(expected_lines)} linhas corretas"
+            return 0.3, detalhe, diff, ratio
         else:
-            return 0.0, "Nenhuma linha corresponde ao gabarito"
+            return 0.0, "Nenhuma linha corresponde ao gabarito", diff, ratio
 
-    # ============================================================
-    # AVALIA O ALUNO
-    # ============================================================
+    def melhor_gabarito(self, output, expected_file):
+        """Compara com o gabarito principal e com os alternativos (testNN.altK.expected),
+        que são combinações de otimizações extras válidas. Vale a melhor nota."""
+        base = expected_file.name[:-len(".expected")]
+        candidatos = [("conservador", expected_file)]
+        candidatos += [(f"alternativo {n}", f)
+                       for n, f in enumerate(sorted(self.student_dir.glob(f"{base}.alt*.expected")), 1)]
+        melhor = None
+        for nome, arq in candidatos:
+            texto = arq.read_text(encoding='utf-8', errors='replace')
+            score, motivo, diff, ratio = self.compare_output(output, texto)
+            if melhor is None or (score, ratio) > (melhor[0], melhor[3]):
+                melhor = (score, motivo, diff, ratio, nome)
+        return melhor
+
     def grade(self):
-        """Avalia o aluno."""
         print_flush(f"\n{Colors.CYAN}{'='*60}{Colors.END}")
         print_flush(f"{Colors.BOLD}Avaliando: {self.student_name}{Colors.END}")
         print_flush(f"{Colors.CYAN}{'='*60}{Colors.END}")
@@ -255,17 +327,20 @@ class OtimizadorGrader:
             return 0.0
 
         tests = [
-            ('test01.tac', 'Dobramento de constantes (puro)'),
-            ('test02.tac', 'Simplificação + dobramento'),
-            ('test03.tac', 'Propagação de constantes (pura)'),
-            ('test04.tac', 'Propagação + dobramento'),
-            ('test05.tac', 'Eliminação de subexpressões comuns'),
-            ('test06.tac', 'Código morto (instrução sem uso)'),
-            ('test07.tac', 'Código morto (rótulo órfão)'),
-            ('test08.tac', 'Código morto (com goto)'),
-            ('test09.tac', 'Dobramento + propagação + código morto'),
-            ('test10.tac', 'Todas as 5 técnicas'),
+            ('test01.tac', 'Propagação pura'),
+            ('test02.tac', 'CSE puro'),
+            ('test03.tac', 'Dobramento puro'),
+            ('test04.tac', 'Dobramento puro (2)'),
+            ('test05.tac', 'Propagação + simplificação'),
+            ('test06.tac', 'Código morto (instrução)'),
+            ('test07.tac', 'Código morto (rótulo)'),
+            ('test08.tac', 'Código morto (goto)'),
+            ('test09.tac', 'CSE + código morto'),
+            ('test10.tac', 'CSE + dobramento + código morto'),
         ]
+
+        if INCLUIR_TESTE_11:
+            tests.append(('test11.tac', 'CSE: invalidação por redefinição'))
 
         test_scores = []
         results = {}
@@ -275,19 +350,23 @@ class OtimizadorGrader:
         for i, (test_file, description) in enumerate(tests, 1):
             print_flush(f"\n  {Colors.BOLD}Teste {i}:{Colors.END} {test_file} ({description})")
 
-            output, has_error, output_file = self.run_test(test_file, main_py)
+            output, has_error, output_file, stderr = self.run_test(test_file, main_py)
+            origem = f"arquivo {output_file.name}" if output_file else "stdout"
+            diff = []
 
             if has_error:
                 print_flush(f"    {Colors.RED}✗ Falhou{Colors.END} (erro de execução)")
-                score = 0.3
-                if output and "Traceback" in output:
-                    preview = output[:200].replace('\n', ' ').strip()
-                    print_flush(f"    Saída: {preview}...")
+                score = 0.0
+                detalhe_erro = (stderr or output or "").strip()
+                if detalhe_erro:
+                    preview = detalhe_erro[-300:].replace('\n', ' ')
+                    print_flush(f"    Saída de erro: {preview}")
             else:
                 expected_file = self.student_dir / test_file.replace('.tac', '.expected')
                 if expected_file.exists():
-                    expected = expected_file.read_text(encoding='utf-8', errors='replace')
-                    score, motivo = self.compare_output(output, expected)
+                    score, motivo, diff, _, nome_gab = self.melhor_gabarito(output, expected_file)
+                    if nome_gab != "conservador":
+                        motivo += f" [gabarito {nome_gab}]"
                     if score == 1.0:
                         print_flush(f"    {Colors.GREEN}✓ Passou{Colors.END} — {motivo}")
                     elif score >= 0.5:
@@ -298,14 +377,22 @@ class OtimizadorGrader:
                     score = 0.0
                     print_flush(f"    {Colors.RED}✗ Gabarito não encontrado{Colors.END} ({expected_file.name})")
 
+            if not has_error and score < 1.0:
+                print_flush(f"    Origem da saída: {origem}")
+                for linha_diff in diff[:MAX_LINHAS_DIFF]:
+                    print_flush(f"      {linha_diff}")
+                if len(diff) > MAX_LINHAS_DIFF:
+                    print_flush(f"      ... (+{len(diff) - MAX_LINHAS_DIFF} linhas)")
+                if not diff and score == 0.0:
+                    print_flush(f"      Saída recebida: {output.strip()[:200]!r}")
+
             test_scores.append(score)
             results[f"teste_{i}"] = {"score": score}
 
-        total_score = sum(test_scores)
+        # mantém a escala 0-10 mesmo se o número de testes mudar
+        total_score = sum(test_scores) * 10.0 / len(tests)
 
-        base_bonus = 0.0
-        if main_py:
-            base_bonus += 1.0
+        base_bonus = BONUS_BASE if main_py else 0.0
 
         final_score = min(10.0, total_score + base_bonus)
 
@@ -320,11 +407,7 @@ class OtimizadorGrader:
         self.update_nota_md(results, final_score)
         return final_score
 
-    # ============================================================
-    # ATUALIZA NOTA.MD
-    # ============================================================
     def update_nota_md(self, results, final_score):
-        """Atualiza o nota.md do aluno."""
         nota_path = self.student_dir / "nota.md"
         if not nota_path.exists():
             print_flush(f"{Colors.YELLOW}⚠ nota.md não encontrado em {self.student_name}{Colors.END}")
@@ -338,7 +421,7 @@ class OtimizadorGrader:
 
         for line in lines:
             if "ponto:" in line.lower() and "## Nota Final:" not in line and "Observação" not in line:
-                if test_index <= 10:
+                if test_index <= len(results):
                     key = f"teste_{test_index}"
                     if key in results:
                         new_lines.append(f"ponto: {results[key]['score']:.1f}\n")
@@ -390,7 +473,7 @@ def main():
     if not gabaritos_dir.exists():
         print_flush(f"{Colors.RED}✗ Pasta 'Gabaritos' não encontrada!{Colors.END}")
         return
-    gab_count = len(list(gabaritos_dir.glob("*.expected")))
+    gab_count = len(list(gabaritos_dir.glob("test??.expected")))
     print_flush(f"{Colors.GREEN}✓ Pasta 'Gabaritos' encontrada ({gab_count} arquivos .expected){Colors.END}")
 
     if gab_count < test_count:
@@ -404,9 +487,9 @@ def main():
 
     print_flush(f"\nEncontrados {len(students)} alunos")
     print_flush(f"Timeout por teste: {Colors.BOLD}15 segundos{Colors.END}")
-    print_flush(f"Critério: {Colors.BOLD}1.0 idêntico / 0.8 ≥80% / 0.5 ≥50% / 0.3 parcial / 0.0 nenhuma{Colors.END}\n")
+    print_flush(f"Critério: {Colors.BOLD}1.0 ≥90% / 0.8 ≥70% / 0.5 ≥50% / 0.3 parcial / 0.0 nenhuma{Colors.END}")
+    print_flush(f"Comparação: {Colors.BOLD}exata (ordem e linhas extras contam), aceitando gabaritos alternativos{Colors.END}; bônus base: {BONUS_BASE:.1f}\n")
 
-    # Copia nota.md
     print_flush(f"\n{Colors.BOLD}Copiando nota.md...{Colors.END}")
     nota_copiados = 0
     for i, sd in enumerate(students, 1):
@@ -421,7 +504,6 @@ def main():
     print_flush(f"\n{Colors.GREEN}✓ Resumo:{Colors.END}")
     print_flush(f"  NOTA: {nota_copiados} copiados (sobrescritos)")
 
-    # Avaliação
     print_flush(f"\n{Colors.BOLD}Iniciando correção...{Colors.END}")
 
     results = {}
@@ -435,7 +517,6 @@ def main():
             print_flush(f"{Colors.RED}Erro ao avaliar {student_dir.name}: {e}{Colors.END}")
             results[student_dir.name] = 0.0
 
-    # CSV
     csv_file = base_dir / "notas_finais.csv"
     with open(csv_file, 'w', newline='', encoding='utf-8') as f:
         writer = csv.writer(f)
@@ -444,7 +525,6 @@ def main():
             status = "Aprovado" if score >= 5.0 else "Reprovado"
             writer.writerow([aluno, f"{score:.1f}", status])
 
-    # Relatório
     print_flush(f"\n{Colors.CYAN}{'#'*80}{Colors.END}")
     print_flush(f"{Colors.BOLD}RELATÓRIO FINAL{Colors.END}")
     print_flush(f"{Colors.CYAN}{'#'*80}{Colors.END}\n")

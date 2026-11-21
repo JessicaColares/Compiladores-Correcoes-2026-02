@@ -1,4 +1,4 @@
-t1 = 2 * 3
-t2 = t1 + 0
-t3 = t2 * 1
+t1 = a + b
+t2 = a + b
+t3 = t1 * t2
 return t3

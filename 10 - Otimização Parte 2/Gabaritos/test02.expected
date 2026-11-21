@@ -1,4 +1,4 @@
-t1 = 6
+t1 = a + b
 t2 = t1
-t3 = t2
+t3 = t1 * t2
 return t3

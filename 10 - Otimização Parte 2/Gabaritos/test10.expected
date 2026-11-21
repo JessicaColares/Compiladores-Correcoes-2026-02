@@ -1,1 +1,4 @@
-return 66
+t1 = a + b
+t2 = t1
+c = t2 + 6
+print c

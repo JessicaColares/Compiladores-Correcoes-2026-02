@@ -1,5 +1,4 @@
-a = 5
-b = a
-c = b
-d = c
-return d
+t1 = 3 * 4
+t2 = 10 + 5
+print t1
+print t2

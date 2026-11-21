@@ -1,4 +1,6 @@
 a = 1
+d = 7
 goto L2
+print d
 L2:
-return a
+print a

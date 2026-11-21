@@ -1,4 +1,6 @@
-t1 = a + b
-t2 = a + b
-t3 = t1 * t2
-return t3
+a = 10
+b = a * 1
+c = b + 0
+print a
+print b
+print c

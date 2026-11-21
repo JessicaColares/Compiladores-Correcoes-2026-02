@@ -1,4 +1,4 @@
-a = 5
-b = 3
-c = 15
-return c
+t2 = 15
+t3 = 5
+print t2
+print t3
