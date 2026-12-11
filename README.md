@@ -30,14 +30,36 @@ pip install antlr4-tools
 pip install antlr4-python3-runtime
 ```
 
-### 6. Gerar os tokens manualmente caso precise
+---
+
+# Orientações
+
+Cada atividade possui seu próprio corretor, coloque os trabalhos de cada aluno dentro da pasta Alunos.
+
+Certifique-se que a atividade desses alunos não estão em sub pastas, exe: `Alunos/nome-do-aluno/nome-do-aluno/main.py`. O ideal é `Alunos/nome-do-aluno/main.py`.
+
+Atente-se também as permissões dos arquivos dos alunos, tem aluno que envia arquivo bloqueado.
+
+É só usar um:
 
 ```
-java -jar antlr-4.13.2-complete.jar -Dlanguage=Python3 URLLexer.g4
+chmod 755 nome-do-arquivo
 ```
 
+---
+
+# Executando o corretor
+
+Lembre-se de sempre ativar a variável de ambiente antes de rodar o corretor:
+
 ```
-java -jar antlr-4.13.2-complete.jar -Dlanguage=Python3 -visitor -listener URL.g4
+source venv/bin/activate
+```
+
+Para rodar o corretor é só usar o seguinte comando:
+
+```
+python3 corretor.py
 ```
 
 ---
@@ -46,4 +68,4 @@ java -jar antlr-4.13.2-complete.jar -Dlanguage=Python3 -visitor -listener URL.g4
 
 [https://markdowntohtml.com/](https://)
 
-OBS: Certifique-se de deixar o antlr-4.13.2-complete.jar no caminho principal
+OBS: Certifique-se de deixar o antlr-4.13.2-complete.jar no caminho principal, o root.
